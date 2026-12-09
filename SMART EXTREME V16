@@ -1,0 +1,530 @@
+
+instrument {
+    name = "QMS INSTITUTIONAL SMART EXTREME V16",
+    short_name = "QMS SMART V16",
+    icon = "indicators:MA",
+    overlay = true
+}
+
+-- ==================================================
+-- 1. CONFIGURACOES
+-- ==================================================
+
+input_group {
+    "ESTRUTURA INTELIGENTE",
+
+    periodo_curto = input(8, "Gradiente curto", input.integer, 3, 30, 1),
+    periodo_medio = input(30, "Gradiente medio", input.integer, 10, 80, 1),
+    periodo_estrutura = input(40, "Memoria estrutural", input.integer, 15, 100, 1),
+    periodo_canal = input(8, "Microcanal", input.integer, 3, 30, 1),
+    periodo_memoria = input(20, "Memoria de precos", input.integer, 5, 60, 1)
+}
+
+input_group {
+    "DETECCAO ADAPTATIVA",
+
+    sensibilidade = input(3, "Sensibilidade dos pivos", input.integer, 2, 6, 1),
+    proximidade = input(0.22, "Proximidade dos extremos", input.double, 0.10, 0.40, 0.05),
+    rejeicao_minima = input(0.20, "Rejeicao minima", input.double, 0.05, 0.60, 0.05),
+    tolerancia_reteste = input(8, "Tolerancia de repeticao %", input.integer, 3, 20, 1)
+}
+
+input_group {
+    "COMPRESSAO E LATERALIZACAO",
+
+    periodo_lateral = input(5, "Periodo lateral", input.integer, 2, 15, 1),
+    limite_lateral = input(65, "Limite lateral %", input.integer, 30, 90, 1),
+    forca_minima = input(5, "Pontuacao minima", input.integer, 3, 9, 1)
+}
+
+input_group {
+    "VISUAL",
+
+    mostrar_canal = input(true, "Mostrar canal"),
+    mostrar_zonas = input(true, "Mostrar zonas extremas"),
+    mostrar_memoria = input(true, "Mostrar memoria de precos"),
+    mostrar_centro = input(true, "Mostrar centro"),
+    mostrar_grade = input(true, "Mostrar quadriculado"),
+    mostrar_micro = input(true, "Mostrar microtopos e microfundos"),
+    mostrar_sinais = input(true, "Mostrar compra e venda")
+}
+
+-- ==================================================
+-- 2. GRADIENTE LINEAR
+-- ==================================================
+
+gradiente_curto =
+    (close - close[periodo_curto]) /
+    periodo_curto
+
+gradiente_medio =
+    (close - close[periodo_medio]) /
+    periodo_medio
+
+aceleracao =
+    gradiente_curto - gradiente_curto[1]
+
+perda_forca_alta =
+    gradiente_curto < gradiente_curto[1]
+
+perda_forca_baixa =
+    gradiente_curto > gradiente_curto[1]
+
+virada_baixa =
+    perda_forca_alta or close < close[1]
+
+virada_alta =
+    perda_forca_baixa or close > close[1]
+
+-- ==================================================
+-- 3. MICROCANAL
+-- ==================================================
+
+canal_topo =
+    highest(high, periodo_canal)
+
+canal_fundo =
+    lowest(low, periodo_canal)
+
+amplitude_canal =
+    canal_topo - canal_fundo
+
+canal_centro =
+    (canal_topo + canal_fundo) / 2
+
+posicao_canal =
+    amplitude_canal > 0 and
+    (close - canal_fundo) / amplitude_canal or 0.5
+
+-- ==================================================
+-- 4. ESTRUTURA PRINCIPAL
+-- ==================================================
+
+topo_estrutura =
+    highest(high[1], periodo_estrutura)
+
+fundo_estrutura =
+    lowest(low[1], periodo_estrutura)
+
+amplitude_estrutura =
+    topo_estrutura - fundo_estrutura
+
+posicao_estrutura =
+    amplitude_estrutura > 0 and
+    (close - fundo_estrutura) /
+    amplitude_estrutura or 0.5
+
+-- ==================================================
+-- 5. LATERALIZACAO
+-- CALCULADA ANTES DO MODO ADAPTATIVO
+-- ==================================================
+
+amplitude_anterior =
+    highest(high[1], periodo_lateral) -
+    lowest(low[1], periodo_lateral)
+
+movimento =
+    abs(close - close[periodo_lateral])
+
+mercado_lateral =
+    amplitude_anterior > 0 and
+    movimento <
+    amplitude_anterior * (limite_lateral / 100)
+
+-- ==================================================
+-- 6. DETECCAO ADAPTATIVA DE EXTREMOS
+-- ==================================================
+
+limite_superior =
+    mercado_lateral and 0.72 or (1 - proximidade)
+
+limite_inferior =
+    mercado_lateral and 0.28 or proximidade
+
+zona_superior =
+    posicao_estrutura >= limite_superior or
+    posicao_canal >= 0.82
+
+zona_inferior =
+    posicao_estrutura <= limite_inferior or
+    posicao_canal <= 0.18
+
+-- ==================================================
+-- 7. MEMORIA DE PRECOS
+-- ==================================================
+
+resistencia_referencia =
+    highest(high[5], periodo_memoria)
+
+suporte_referencia =
+    lowest(low[5], periodo_memoria)
+
+tolerancia =
+    amplitude_estrutura *
+    tolerancia_reteste / 100
+
+toque_topo_1 =
+    abs(high[1] - resistencia_referencia) <= tolerancia
+
+toque_topo_2 =
+    abs(high[2] - resistencia_referencia) <= tolerancia
+
+toque_topo_3 =
+    abs(high[3] - resistencia_referencia) <= tolerancia
+
+toque_topo_4 =
+    abs(high[4] - resistencia_referencia) <= tolerancia
+
+toque_fundo_1 =
+    abs(low[1] - suporte_referencia) <= tolerancia
+
+toque_fundo_2 =
+    abs(low[2] - suporte_referencia) <= tolerancia
+
+toque_fundo_3 =
+    abs(low[3] - suporte_referencia) <= tolerancia
+
+toque_fundo_4 =
+    abs(low[4] - suporte_referencia) <= tolerancia
+
+memoria_topo =
+    (toque_topo_1 and 1 or 0) +
+    (toque_topo_2 and 1 or 0) +
+    (toque_topo_3 and 1 or 0) +
+    (toque_topo_4 and 1 or 0)
+
+memoria_fundo =
+    (toque_fundo_1 and 1 or 0) +
+    (toque_fundo_2 and 1 or 0) +
+    (toque_fundo_3 and 1 or 0) +
+    (toque_fundo_4 and 1 or 0)
+
+-- ==================================================
+-- 8. FALSOS ROMPIMENTOS
+-- ==================================================
+
+resistencia_anterior =
+    highest(high[2], periodo_memoria)
+
+suporte_anterior =
+    lowest(low[2], periodo_memoria)
+
+varrida_topo =
+    high[1] > resistencia_anterior and
+    close[1] < resistencia_anterior
+
+varrida_fundo =
+    low[1] < suporte_anterior and
+    close[1] > suporte_anterior
+
+-- ==================================================
+-- 9. MICROTOPOS E MICROFUNDOS
+-- ==================================================
+
+micro_topo =
+    high[1] >= highest(high[2], sensibilidade) and
+    high[1] > high
+
+micro_fundo =
+    low[1] <= lowest(low[2], sensibilidade) and
+    low[1] < low
+
+-- ==================================================
+-- 10. REJEICAO
+-- ==================================================
+
+amplitude_candle =
+    high[1] - low[1]
+
+pavio_superior =
+    high[1] - max(open[1], close[1])
+
+pavio_inferior =
+    min(open[1], close[1]) - low[1]
+
+rejeicao_topo =
+    amplitude_candle > 0 and
+    pavio_superior / amplitude_candle >= rejeicao_minima
+
+rejeicao_fundo =
+    amplitude_candle > 0 and
+    pavio_inferior / amplitude_candle >= rejeicao_minima
+
+-- ==================================================
+-- 11. COMPRESSAO
+-- ==================================================
+
+amplitude_recente =
+    highest(high[2], 3) -
+    lowest(low[2], 3)
+
+compressao =
+    amplitude_recente > 0 and
+    amplitude_candle < amplitude_recente * 0.45
+
+compressao_topo =
+    compressao and zona_superior[1]
+
+compressao_fundo =
+    compressao and zona_inferior[1]
+
+-- ==================================================
+-- 12. PERDA DE PRESSAO
+-- ==================================================
+
+pressao_compradora =
+    gradiente_curto > 0 and
+    aceleracao < 0
+
+pressao_vendedora =
+    gradiente_curto < 0 and
+    aceleracao > 0
+
+-- ==================================================
+-- 13. PONTUACAO DE TOPO
+-- ==================================================
+
+forca_topo =
+    (zona_superior and 2 or 0) +
+    (micro_topo and 2 or 0) +
+    (rejeicao_topo and 2 or 0) +
+    (varrida_topo and 3 or 0) +
+    (memoria_topo >= 2 and 2 or 0) +
+    (pressao_compradora and 1 or 0) +
+    (compressao_topo and 1 or 0)
+
+-- ==================================================
+-- 14. PONTUACAO DE FUNDO
+-- ==================================================
+
+forca_fundo =
+    (zona_inferior and 2 or 0) +
+    (micro_fundo and 2 or 0) +
+    (rejeicao_fundo and 2 or 0) +
+    (varrida_fundo and 3 or 0) +
+    (memoria_fundo >= 2 and 2 or 0) +
+    (pressao_vendedora and 1 or 0) +
+    (compressao_fundo and 1 or 0)
+
+-- ==================================================
+-- 15. PREPARACAO DE VENDA
+-- ==================================================
+
+preparacao_venda =
+    zona_superior[1] and
+    (micro_topo or rejeicao_topo or varrida_topo) and
+    forca_topo >= forca_minima
+
+-- ==================================================
+-- 16. PREPARACAO DE COMPRA
+-- ==================================================
+
+preparacao_compra =
+    zona_inferior[1] and
+    (micro_fundo or rejeicao_fundo or varrida_fundo) and
+    forca_fundo >= forca_minima
+
+-- ==================================================
+-- 17. CONFIRMACAO DE REVERSAO
+-- ==================================================
+
+confirmacao_venda =
+    preparacao_venda and
+    close < close[1] and
+    virada_baixa
+
+confirmacao_compra =
+    preparacao_compra and
+    close > close[1] and
+    virada_alta
+
+-- ==================================================
+-- 18. CONTROLE DE SINAIS
+-- ==================================================
+
+sinal_venda =
+    confirmacao_venda and
+    not confirmacao_venda[1]
+
+sinal_compra =
+    confirmacao_compra and
+    not confirmacao_compra[1]
+
+-- ==================================================
+-- 19. ZONAS DE PRECO
+-- ==================================================
+
+zona_venda_linha =
+    fundo_estrutura + amplitude_estrutura * 0.78
+
+zona_compra_linha =
+    fundo_estrutura + amplitude_estrutura * 0.22
+
+-- ==================================================
+-- 20. CANAL VISUAL
+-- ==================================================
+
+if mostrar_canal then
+
+    plot(
+        canal_topo,
+        "TETO MICROCANAL",
+        "#00BFFF",
+        2
+    )
+
+    plot(
+        canal_fundo,
+        "PISO MICROCANAL",
+        "#FF8C00",
+        2
+    )
+
+end
+
+-- ==================================================
+-- 21. ZONAS INTELIGENTES
+-- ==================================================
+
+if mostrar_zonas then
+
+    plot(
+        zona_venda_linha,
+        "ZONA DE VENDA",
+        "#FF5252",
+        2
+    )
+
+    plot(
+        zona_compra_linha,
+        "ZONA DE COMPRA",
+        "#2196FF",
+        2
+    )
+
+end
+
+-- ==================================================
+-- 22. MEMORIA DE RESISTENCIA E SUPORTE
+-- ==================================================
+
+if mostrar_memoria then
+
+    plot(
+        resistencia_referencia,
+        "MEMORIA DE RESISTENCIA",
+        "#FF8C00",
+        1
+    )
+
+    plot(
+        suporte_referencia,
+        "MEMORIA DE SUPORTE",
+        "#00BFFF",
+        1
+    )
+
+end
+
+-- ==================================================
+-- 23. CENTRO DO CANAL
+-- ==================================================
+
+if mostrar_centro then
+
+    plot(
+        canal_centro,
+        "CENTRO",
+        "#FFD700",
+        2
+    )
+
+end
+
+-- ==================================================
+-- 24. QUADRICULADO
+-- ==================================================
+
+divisao =
+    amplitude_canal / 4
+
+if mostrar_grade and mercado_lateral and amplitude_canal > 0 then
+
+    plot(
+        canal_fundo + divisao,
+        "GRADE 1",
+        "#78909C",
+        1
+    )
+
+    plot(
+        canal_fundo + divisao * 2,
+        "GRADE 2",
+        "#78909C",
+        1
+    )
+
+    plot(
+        canal_fundo + divisao * 3,
+        "GRADE 3",
+        "#78909C",
+        1
+    )
+
+end
+
+-- ==================================================
+-- 25. MICROTOPOS E MICROFUNDOS
+-- ==================================================
+
+if mostrar_micro then
+
+    plot_shape(
+        micro_topo and zona_superior[1],
+        "MICROTOPO",
+        shape_style.circle,
+        shape_size.small,
+        "#FF8C00",
+        shape_location.abovebar
+    )
+
+    plot_shape(
+        micro_fundo and zona_inferior[1],
+        "MICROFUNDO",
+        shape_style.circle,
+        shape_size.small,
+        "#00BFFF",
+        shape_location.belowbar
+    )
+
+end
+
+-- ==================================================
+-- 26. VENDA NO TOPO
+-- ==================================================
+
+if mostrar_sinais then
+
+    plot_shape(
+        sinal_venda,
+        "SMART SELL",
+        shape_style.triangledown,
+        shape_size.large,
+        "#FF3030",
+        shape_location.abovebar
+    )
+
+-- ==================================================
+-- 27. COMPRA NO FUNDO
+-- ==================================================
+
+    plot_shape(
+        sinal_compra,
+        "SMART BUY",
+        shape_style.triangleup,
+        shape_size.large,
+        "#00C853",
+        shape_location.belowbar
+    )
+
+end
