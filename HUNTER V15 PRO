@@ -1,0 +1,384 @@
+
+instrument {
+    name = "QMS EXTREME HUNTER V15 PRO",
+    short_name = "QMS EXTREME V15",
+    icon = "indicators:MA",
+    overlay = true
+}
+
+-- =========================================
+-- 1. CONFIGURACOES
+-- =========================================
+
+input_group {
+    "ESTRUTURA DE MERCADO",
+
+    periodo_curto = input(8, "Gradiente curto", input.integer, 3, 30, 1),
+    periodo_medio = input(30, "Gradiente medio", input.integer, 10, 80, 1),
+    periodo_estrutura = input(30, "Estrutura principal", input.integer, 10, 100, 1)
+}
+
+input_group {
+    "REVERSAO DE EXTREMOS",
+
+    sensibilidade = input(3, "Sensibilidade dos pivos", input.integer, 2, 6, 1),
+    rejeicao_minima = input(0.15, "Rejeicao minima", input.double, 0.05, 0.60, 0.05),
+    proximidade = input(0.25, "Proximidade dos extremos", input.double, 0.10, 0.50, 0.05)
+}
+
+input_group {
+    "CANAL E QUADRICULADO",
+
+    periodo_canal = input(8, "Periodo do canal", input.integer, 3, 30, 1),
+    periodo_niveis = input(20, "Periodo horizontal", input.integer, 5, 60, 1),
+    periodo_lateral = input(5, "Periodo lateral", input.integer, 2, 15, 1),
+    limite_lateral = input(65, "Limite lateral %", input.integer, 30, 90, 1),
+    divisao_vertical = input(4, "Divisoes do canal", input.integer, 2, 8, 1)
+}
+
+input_group {
+    "CONTROLE DE SINAIS",
+
+    forca_minima = input(4, "Forca minima", input.integer, 3, 7, 1),
+    mostrar_compra_venda = input(true, "Mostrar compra e venda"),
+    mostrar_micro = input(true, "Mostrar microtopos e microfundos")
+}
+
+input_group {
+    "VISUAL",
+
+    mostrar_canal = input(true, "Mostrar canal"),
+    mostrar_niveis = input(true, "Mostrar suporte e resistencia"),
+    mostrar_centro = input(true, "Mostrar centro"),
+    mostrar_grade = input(true, "Mostrar quadriculado")
+}
+
+-- =========================================
+-- 2. GRADIENTE LINEAR
+-- =========================================
+
+gradiente_curto =
+    (close - close[periodo_curto]) /
+    periodo_curto
+
+gradiente_medio =
+    (close - close[periodo_medio]) /
+    periodo_medio
+
+gradiente_subindo =
+    gradiente_curto > gradiente_curto[1]
+
+gradiente_caindo =
+    gradiente_curto < gradiente_curto[1]
+
+virada_alta =
+    gradiente_subindo and gradiente_curto > 0
+
+virada_baixa =
+    gradiente_caindo and gradiente_curto < 0
+
+-- =========================================
+-- 3. CANAL PRINCIPAL
+-- =========================================
+
+canal_topo =
+    highest(high, periodo_canal)
+
+canal_fundo =
+    lowest(low, periodo_canal)
+
+amplitude_canal =
+    canal_topo - canal_fundo
+
+canal_centro =
+    (canal_topo + canal_fundo) / 2
+
+posicao_canal =
+    amplitude_canal > 0 and
+    (close - canal_fundo) / amplitude_canal or 0.5
+
+zona_superior =
+    posicao_canal >= 1 - proximidade
+
+zona_inferior =
+    posicao_canal <= proximidade
+
+-- =========================================
+-- 4. ESTRUTURA DE MERCADO
+-- =========================================
+
+topo_estrutura =
+    highest(high[1], periodo_estrutura)
+
+fundo_estrutura =
+    lowest(low[1], periodo_estrutura)
+
+amplitude_estrutura =
+    topo_estrutura - fundo_estrutura
+
+posicao_estrutura =
+    amplitude_estrutura > 0 and
+    (close - fundo_estrutura) /
+    amplitude_estrutura or 0.5
+
+regiao_superior =
+    posicao_estrutura >= 1 - proximidade
+
+regiao_inferior =
+    posicao_estrutura <= proximidade
+
+-- =========================================
+-- 5. ZONAS EXTREMAS
+-- =========================================
+
+zona_venda =
+    zona_superior or regiao_superior
+
+zona_compra =
+    zona_inferior or regiao_inferior
+
+-- =========================================
+-- 6. MICROTOPOS E MICROFUNDOS
+-- =========================================
+
+topo_local =
+    high[1] >= highest(high[2], sensibilidade) and
+    high[1] > high
+
+fundo_local =
+    low[1] <= lowest(low[2], sensibilidade) and
+    low[1] < low
+
+-- =========================================
+-- 7. REJEICAO DOS PAVIOS
+-- =========================================
+
+amplitude_candle =
+    high[1] - low[1]
+
+pavio_superior =
+    high[1] - max(open[1], close[1])
+
+pavio_inferior =
+    min(open[1], close[1]) - low[1]
+
+rejeicao_topo =
+    amplitude_candle > 0 and
+    pavio_superior / amplitude_candle >= rejeicao_minima
+
+rejeicao_fundo =
+    amplitude_candle > 0 and
+    pavio_inferior / amplitude_candle >= rejeicao_minima
+
+-- =========================================
+-- 8. EXAUSTAO
+-- =========================================
+
+exaustao_compradora =
+    gradiente_caindo or close < close[1]
+
+exaustao_vendedora =
+    gradiente_subindo or close > close[1]
+
+-- =========================================
+-- 9. PONTUACAO DE TOPO
+-- =========================================
+
+forca_topo =
+    (topo_local and 2 or 0) +
+    (rejeicao_topo and 2 or 0) +
+    (zona_venda and 1 or 0) +
+    (regiao_superior and 1 or 0) +
+    (exaustao_compradora and 1 or 0)
+
+-- =========================================
+-- 10. PONTUACAO DE FUNDO
+-- =========================================
+
+forca_fundo =
+    (fundo_local and 2 or 0) +
+    (rejeicao_fundo and 2 or 0) +
+    (zona_compra and 1 or 0) +
+    (regiao_inferior and 1 or 0) +
+    (exaustao_vendedora and 1 or 0)
+
+-- =========================================
+-- 11. CONFIRMACAO
+-- =========================================
+
+confirmacao_venda =
+    zona_venda and
+    (topo_local or rejeicao_topo) and
+    virada_baixa and
+    forca_topo >= forca_minima
+
+confirmacao_compra =
+    zona_compra and
+    (fundo_local or rejeicao_fundo) and
+    virada_alta and
+    forca_fundo >= forca_minima
+
+-- =========================================
+-- 12. CONTROLE DE SINAIS
+-- =========================================
+
+sinal_venda =
+    confirmacao_venda and
+    not confirmacao_venda[1]
+
+sinal_compra =
+    confirmacao_compra and
+    not confirmacao_compra[1]
+
+-- =========================================
+-- 13. LATERALIZACAO
+-- =========================================
+
+amplitude_anterior =
+    highest(high[1], periodo_lateral) -
+    lowest(low[1], periodo_lateral)
+
+movimento =
+    abs(close - close[periodo_lateral])
+
+mercado_lateral =
+    amplitude_anterior > 0 and
+    movimento <
+    amplitude_anterior * (limite_lateral / 100)
+
+-- =========================================
+-- 14. SUPORTE E RESISTENCIA
+-- =========================================
+
+resistencia =
+    highest(high[1], periodo_niveis)
+
+suporte =
+    lowest(low[1], periodo_niveis)
+
+-- =========================================
+-- 15. CANAL VISUAL
+-- =========================================
+
+if mostrar_canal then
+
+    plot(canal_topo, "TETO DO CANAL", "#00BFFF", 2)
+
+    plot(canal_fundo, "PISO DO CANAL", "#FF8C00", 2)
+
+end
+
+-- =========================================
+-- 16. CENTRO
+-- =========================================
+
+if mostrar_centro then
+
+    plot(canal_centro, "CENTRO", "#FFD700", 2)
+
+end
+
+-- =========================================
+-- 17. SUPORTE E RESISTENCIA
+-- =========================================
+
+if mostrar_niveis then
+
+    plot(resistencia, "RESISTENCIA", "#2196FF", 2)
+
+    plot(suporte, "SUPORTE", "#A020F0", 2)
+
+end
+
+-- =========================================
+-- 18. QUADRICULADO
+-- =========================================
+
+divisao =
+    amplitude_canal / divisao_vertical
+
+if mostrar_grade and mercado_lateral and amplitude_canal > 0 then
+
+    plot(canal_fundo + divisao, "GRADE 1", "#78909C", 1)
+
+    if divisao_vertical >= 3 then
+        plot(canal_fundo + divisao * 2, "GRADE 2", "#78909C", 1)
+    end
+
+    if divisao_vertical >= 4 then
+        plot(canal_fundo + divisao * 3, "GRADE 3", "#78909C", 1)
+    end
+
+    if divisao_vertical >= 5 then
+        plot(canal_fundo + divisao * 4, "GRADE 4", "#78909C", 1)
+    end
+
+    if divisao_vertical >= 6 then
+        plot(canal_fundo + divisao * 5, "GRADE 5", "#78909C", 1)
+    end
+
+    if divisao_vertical >= 7 then
+        plot(canal_fundo + divisao * 6, "GRADE 6", "#78909C", 1)
+    end
+
+    if divisao_vertical >= 8 then
+        plot(canal_fundo + divisao * 7, "GRADE 7", "#78909C", 1)
+    end
+
+end
+
+-- =========================================
+-- 19. MICROESTRUTURA
+-- =========================================
+
+if mostrar_micro then
+
+    plot_shape(
+        topo_local and zona_venda,
+        "MICROTOPO",
+        shape_style.circle,
+        shape_size.small,
+        "#FF8C00",
+        shape_location.abovebar
+    )
+
+    plot_shape(
+        fundo_local and zona_compra,
+        "MICROFUNDO",
+        shape_style.circle,
+        shape_size.small,
+        "#00BFFF",
+        shape_location.belowbar
+    )
+
+end
+
+-- =========================================
+-- 20. VENDA EM CIMA
+-- =========================================
+
+if mostrar_compra_venda then
+
+    plot_shape(
+        sinal_venda,
+        "VENDA NO TOPO",
+        shape_style.triangledown,
+        shape_size.large,
+        "#FF3030",
+        shape_location.abovebar
+    )
+
+-- =========================================
+-- 21. COMPRA EMBAIXO
+-- =========================================
+
+    plot_shape(
+        sinal_compra,
+        "COMPRA NO FUNDO",
+        shape_style.triangleup,
+        shape_size.large,
+        "#00C853",
+        shape_location.belowbar
+    )
+
+end
